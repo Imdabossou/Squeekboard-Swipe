@@ -36,6 +36,35 @@
         It can be useful to deactivate this while designing layouts.
       </description>
     </key>
+    <key name='swipe-typing' type='b'>
+      <default>true</default>
+      <summary>Whether a finger that slides from letter to letter types a word</summary>
+      <description>
+        A finger put down on the first letter of a word and moved over the others
+        types the word when it is lifted. Letters are then typed
+        when the finger is lifted, not when it is put down.
+        This works for layouts whose language has a list of words.
+      </description>
+    </key>
+    <key name='swipe-typing-spelling' type='s'>
+      <choices>
+        <choice value='any'/>
+        <choice value='british'/>
+        <choice value='american'/>
+      </choices>
+      <default>'any'</default>
+      <summary>Which spelling of English words swipe typing prefers</summary>
+      <description>The words of the other are still among those offered.</description>
+    </key>
+    <key name='swipe-typing-learns' type='b'>
+      <default>true</default>
+      <summary>Whether words typed letter by letter are learned for swipe typing</summary>
+      <description>
+        A word that is not in the list is added when it is typed for the second time.
+        Words are kept in own-words.txt in the squeekboard directory of the user's data.
+        Nothing is learned from passwords and fields that ask not to.
+      </description>
+    </key>
   </schema>
 </schemalist>
 

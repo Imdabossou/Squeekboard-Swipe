@@ -4,15 +4,16 @@ use cairo;
 
 use crate::action::{ Action, Modifier };
 use crate::keyboard;
-use crate::layout::{ Button, ButtonPosition, Label, LatchedState, Layout };
+use crate::layout::{ Button, ButtonPosition, Label, LatchedState, Layout, Size };
 use crate::layout::c::{ Bounds, EekGtkKeyboard, Point };
 use crate::submission::c::Submission as CSubmission;
+use crate::swiping;
 
 use glib::translate::FromGlibPtrNone;
 use gtk::prelude::WidgetExt;
 
 use std::collections::HashSet;
-use std::ffi::CStr;
+use std::ffi::{ CStr, CString };
 use std::ptr;
 
 mod c {
@@ -82,8 +83,12 @@ mod c {
         let submission = submission.borrow();
         let cr = unsafe { cairo::Context::from_raw_none(cr) };
         let active_modifiers = submission.get_active_modifiers();
+        let words = swiping::words_to_draw(&submission, layout);
 
         layout.foreach_visible_button(|offset, button, (row, position_in_row)| {
+            if is_under_words(&words, &offset, row) {
+                return;
+            }
             // TODO: this iterator copies string indices way too much.
             // For efficiency, it would be better to draw pressed buttons from the list first,
             // and then iterate the rest without having to look up their indices.
@@ -109,7 +114,72 @@ mod c {
                     state.pressed, locked,
                 );
             }
-        })
+        });
+
+        for (bounds, word) in words.into_iter().flat_map(|(_, words)| words) {
+            let name = CString::new("word").unwrap();
+            render_button_at_position(
+                renderer, &cr,
+                Point { x: bounds.x, y: bounds.y },
+                &Button {
+                    name: name.clone(),
+                    outline_name: name,
+                    label: Label::Text(CString::new(word).unwrap_or_default()),
+                    size: Size { width: bounds.width, height: bounds.height },
+                    action: Action::Submit { text: None, keys: Vec::new() },
+                    keycodes: Vec::new(),
+                },
+                keyboard::PressType::Released,
+                LockedStyle::Free,
+            );
+        }
+    }
+
+    fn is_under_words(
+        words: &Option<(usize, Vec<(Bounds, String)>)>,
+        offset: &Point,
+        row: usize,
+    ) -> bool {
+        match words {
+            Some((words_row, words)) => *words_row == row
+                && words.last().map_or(false, |(last, _)| offset.x < last.x + last.width - 0.01),
+            None => false,
+        }
+    }
+
+    /// A number that stays the same as long as the keys look the same
+    /// under the trail of a finger; 0 when there is no trail.
+    #[no_mangle]
+    pub extern "C"
+    fn squeek_swipe_still_picture(submission: CSubmission) -> u32 {
+        let submission = submission.clone_ref();
+        let submission = submission.borrow();
+        submission.swiping.still_picture()
+    }
+
+    /// Draws the trail of a finger that swipes a word, in the widget's space
+    #[no_mangle]
+    pub extern "C"
+    fn squeek_swipe_draw_trail(
+        submission: CSubmission,
+        cr: *mut cairo_sys::cairo_t,
+        width: f64,
+        red: f64, green: f64, blue: f64,
+    ) {
+        let submission = submission.clone_ref();
+        let submission = submission.borrow();
+        let cr = unsafe { cairo::Context::from_raw_none(cr) };
+        cr.save().unwrap();
+        cr.set_line_cap(cairo::LineCap::Round);
+        for pair in submission.swiping.trail().windows(2) {
+            let ((from, _), (to, fresh)) = (&pair[0], &pair[1]);
+            cr.set_source_rgba(red, green, blue, 0.25 + 0.65 * fresh);
+            cr.set_line_width(width * (0.3 + 0.7 * fresh));
+            cr.move_to(from.x, from.y);
+            cr.line_to(to.x, to.y);
+            cr.stroke().unwrap();
+        }
+        cr.restore().unwrap();
     }
     
     #[no_mangle]
@@ -118,11 +188,17 @@ mod c {
         layout: *mut Layout,
         renderer: EekRenderer,
         cr: *mut cairo_sys::cairo_t,
+        submission: CSubmission,
     ) {
         let layout = unsafe { &mut *layout };
+        let submission = submission.clone_ref();
+        let words = swiping::words_to_draw(&submission.borrow(), layout);
         let cr = unsafe { cairo::Context::from_raw_none(cr) };
         
-        layout.foreach_visible_button(|offset, button, _index| {
+        layout.foreach_visible_button(|offset, button, (row, _)| {
+            if is_under_words(&words, &offset, row) {
+                return;
+            }
             render_button_at_position(
                 renderer, &cr,
                 offset,

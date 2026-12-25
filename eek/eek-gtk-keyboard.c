@@ -187,6 +187,15 @@ static void release(EekGtkKeyboard *self, guint32 time)
                           priv->popover, priv->state_manager, self);
 }
 
+static void cancel(EekGtkKeyboard *self)
+{
+    EekGtkKeyboardPrivate *priv = eek_gtk_keyboard_get_instance_private (self);
+    if (!priv->keyboard) {
+        return;
+    }
+    squeek_layout_cancel(priv->keyboard->layout, priv->submission, self);
+}
+
 static gboolean
 eek_gtk_keyboard_real_button_press_event (GtkWidget      *self,
                                           GdkEventButton *event)
@@ -257,6 +266,11 @@ handle_touch_event (GtkWidget     *widget,
         /* Only respond to the release of the latest touch point. Previous
            touches have already been released. */
         if (event->sequence == priv->sequence) {
+            if (event->type == GDK_TOUCH_CANCEL) {
+                // Letters under a finger that was taken away are not typed;
+                // what is pressed already is released.
+                cancel(self);
+            }
             release(self, event->time);
             priv->sequence = NULL;
         }

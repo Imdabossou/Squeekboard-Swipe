@@ -25,7 +25,9 @@ use crate::action::Modifier;
 use crate::imservice;
 use crate::imservice::IMService;
 use crate::keyboard::{ KeyCode, KeyStateId, Modifiers, PressType };
+use crate::action::Action;
 use crate::layout;
+use crate::swiping::Swiping;
 use crate::util::vec_remove;
 use crate::vkeyboard;
 use crate::vkeyboard::VirtualKeyboard;
@@ -52,7 +54,9 @@ pub mod c {
         let submission = submission.clone_ref();
         let mut submission = submission.borrow_mut();
         let layout = unsafe { &*layout };
+        submission.current_layout = layout;
         submission.use_layout(&layout.shape, Timestamp(time));
+        submission.swiping.prepare();
     }
 
     #[no_mangle]
@@ -83,6 +87,9 @@ pub struct Submission {
     pressed: Vec<(KeyStateId, SubmittedAction)>,
     keymap_fds: Vec<vkeyboard::c::KeyMap>,
     keymap_idx: Option<usize>,
+    /// Only to be compared: which layout is in use
+    current_layout: *const layout::Layout,
+    pub swiping: Swiping,
 }
 
 pub enum SubmitData<'a> {
@@ -100,6 +107,8 @@ impl Submission {
             pressed: Vec::new(),
             keymap_fds: Vec::new(),
             keymap_idx: None,
+            current_layout: std::ptr::null(),
+            swiping: Swiping::new(),
         }
     }
 
@@ -113,6 +122,14 @@ impl Submission {
         time: Timestamp,
     ) {
         let mods_are_on = !self.modifiers_active.is_empty();
+
+        match (&data, mods_are_on) {
+            (SubmitData::Text(text), false) => {
+                self.swiping.note_text(&text.to_string_lossy());
+            },
+            (SubmitData::Erase, false) => self.swiping.note_erased(),
+            _ => self.swiping.note_other(),
+        }
 
         let was_committed_as_text = match (&mut self.imservice, mods_are_on) {
             (Some(imservice), false) => {
@@ -187,6 +204,58 @@ impl Submission {
         self.pressed.push((key_id, submit_action));
     }
     
+    /// Types a text that is not a key's
+    pub fn submit_text(&mut self, shape: &layout::LayoutData, text: &CString, time: Timestamp) {
+        if let Some(imservice) = &mut self.imservice {
+            if imservice.commit_string(text).and_then(|()| imservice.commit()).is_ok() {
+                return;
+            }
+        }
+        // The application takes only keys: those that type the same
+        for c in text.to_string_lossy().chars() {
+            let mut buffer = [0; 4];
+            let c: &str = c.encode_utf8(&mut buffer);
+            let keycodes = shape.find_keycodes(|action| match action {
+                Action::Submit { text: Some(text), .. } => text.to_str() == Ok(c),
+                _ => false,
+            });
+            self.press_shortly(&keycodes, time);
+        }
+    }
+
+    /// Presses Backspace so many times
+    pub fn submit_erase(&mut self, shape: &layout::LayoutData, count: usize, time: Timestamp) {
+        let keycodes = shape.find_keycodes(|action| *action == Action::Erase);
+        for _ in 0..count {
+            self.press_shortly(&keycodes, time);
+        }
+    }
+
+    fn press_shortly(&mut self, keycodes: &[KeyCode], time: Timestamp) {
+        for keycode in keycodes {
+            self.select_keymap(keycode.keymap_idx, time);
+            for press in [PressType::Pressed, PressType::Released] {
+                self.virtual_keyboard.switch(keycode.code, press, time);
+            }
+        }
+    }
+
+    pub fn field_text(&self) -> (u32, Option<(String, usize)>) {
+        self.imservice.as_ref()
+            .map(|imservice| imservice.get_text())
+            .unwrap_or((0, None))
+    }
+
+    pub fn field_hint(&self) -> imservice::ContentHint {
+        self.imservice.as_ref()
+            .map(|imservice| imservice.get_hint())
+            .unwrap_or(imservice::ContentHint::NONE)
+    }
+
+    pub fn current_layout(&self) -> *const layout::Layout {
+        self.current_layout
+    }
+
     pub fn handle_release(&mut self, key_id: KeyStateId, time: Timestamp) {
         let index = self.pressed.iter().position(|(id, _)| *id == key_id);
         if let Some(index) = index {

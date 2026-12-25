@@ -43,6 +43,8 @@ pub mod resources;
 mod state;
 mod style;
 mod submission;
+mod swipe;
+mod swiping;
 pub mod tests;
 pub mod util;
 mod vkeyboard;

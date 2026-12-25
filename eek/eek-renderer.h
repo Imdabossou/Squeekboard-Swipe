@@ -43,6 +43,10 @@ typedef struct EekRenderer
     gulong theme_name_id;
 
     // Mutable state
+    /// The keys as they look under the trail of a swiping finger,
+    /// and the number of that picture; NULL and 0 for none
+    cairo_surface_t *still;
+    uint32_t still_number;
     gint scale_factor; /* the outputs scale factor */
 } EekRenderer;
 

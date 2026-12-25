@@ -64,6 +64,7 @@ pub mod c {
     {
         let imservice = check_imservice(imservice, im).unwrap();
         imservice.preedit_string = String::new();
+        imservice.entered += Wrapping(1u32);
         imservice.pending = IMProtocolState {
             active: true,
             ..IMProtocolState::default()
@@ -94,6 +95,7 @@ pub mod c {
                 .expect("Received invalid string")
                 .expect("Received null string"),
             surrounding_cursor: cursor,
+            surrounding_told: true,
             ..imservice.pending.clone()
         };
     }
@@ -300,6 +302,8 @@ impl TryFrom<u32> for ChangeCause {
 struct IMProtocolState {
     surrounding_text: CString,
     surrounding_cursor: u32,
+    /// Not all applications tell of the text around the cursor
+    surrounding_told: bool,
     content_purpose: ContentPurpose,
     content_hint: ContentHint,
     text_change_cause: ChangeCause,
@@ -311,6 +315,7 @@ impl Default for IMProtocolState {
         IMProtocolState {
             surrounding_text: CString::default(),
             surrounding_cursor: 0, // TODO: mark that there's no cursor
+            surrounding_told: false,
             content_hint: ContentHint::NONE,
             content_purpose: ContentPurpose::Normal,
             text_change_cause: ChangeCause::InputMethod,
@@ -328,6 +333,8 @@ pub struct IMService {
     current: IMProtocolState, // turn current into an idiomatic representation?
     preedit_string: String,
     serial: Wrapping<u32>,
+    /// Changes each time a text field is entered
+    entered: Wrapping<u32>,
 }
 
 pub enum SubmitError {
@@ -349,6 +356,7 @@ impl IMService {
             current: IMProtocolState::default(),
             preedit_string: String::new(),
             serial: Wrapping(0u32),
+            entered: Wrapping(0u32),
         });
         unsafe {
             c::imservice_connect_listeners(
@@ -398,6 +406,25 @@ impl IMService {
                 Ok(())
             },
             false => Err(SubmitError::NotActive),
+        }
+    }
+
+    /// The number of the text field, and its text and the cursor's place in it
+    /// (in bytes) if the application tells
+    pub fn get_text(&self) -> (u32, Option<(String, usize)>) {
+        let state = &self.current;
+        let told = match state.active && state.surrounding_told {
+            true => state.surrounding_text.to_str().ok()
+                .map(|text| (text.to_string(), state.surrounding_cursor as usize)),
+            false => None,
+        };
+        (self.entered.0, told)
+    }
+
+    pub fn get_hint(&self) -> ContentHint {
+        match self.current.active {
+            true => self.current.content_hint,
+            false => ContentHint::NONE,
         }
     }
 

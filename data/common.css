@@ -69,3 +69,8 @@ sq_view.pin sq_button {
     border-radius: 0px;
     margin: 1px 1px 1px 1px;
 }
+
+/* Words that a swipe over the letters may have meant */
+sq_button.word {
+    font-size: 0.75em;
+}

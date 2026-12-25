@@ -34,6 +34,7 @@ use crate::logging;
 use crate::popover;
 use crate::receiver;
 use crate::submission::{ Submission, SubmitData, Timestamp };
+use crate::swiping;
 use crate::util::find_max_double;
 
 use crate::imservice::ContentPurpose;
@@ -137,7 +138,7 @@ pub mod c {
                 scale_y: self.scale_y * next.scale_y,
             }
         }
-        fn forward(&self, p: Point) -> Point {
+        pub fn forward(&self, p: Point) -> Point {
             Point {
                 x: (p.x - self.origin_x) / self.scale_x,
                 y: (p.y - self.origin_y) / self.scale_y,
@@ -225,11 +226,22 @@ pub mod c {
         ) {
             let time = Timestamp(time);
             let layout = unsafe { &mut *layout };
-            let submission = submission.clone_ref();
+            let submission_ref = submission.clone_ref();
+            let submission = submission_ref.clone();
             let mut submission = submission.borrow_mut();
             let app_state = app_state.clone_owned();
             let popover_state = popover.clone_owned();
             
+            // A letter was only waiting for this
+            let tapped = match submission.swipe_release(layout, &widget_to_layout, time) {
+                swiping::Ended::Tap(button) => {
+                    seat::submit_press(&layout.shape, &mut submission, time, &button);
+                    true
+                },
+                swiping::Ended::Done => true,
+                swiping::Ended::NotOurs => false,
+            };
+
             let ui_backend = UIBackend {
                 widget_to_layout,
                 keyboard: ui_keyboard,
@@ -250,6 +262,28 @@ pub mod c {
                 );
             }
             drawing::queue_redraw(ui_keyboard);
+            drop(submission);
+            if tapped {
+                swiping::after_touch(submission_ref, ui_keyboard, layout);
+            }
+        }
+
+        /// The finger turned out to mean something that is not the keyboard's,
+        /// a gesture of the compositor's. Letters it was on are not typed.
+        #[no_mangle]
+        pub extern "C"
+        fn squeek_layout_cancel(
+            layout: *mut Layout,
+            submission: CSubmission,
+            ui_keyboard: EekGtkKeyboard,
+        ) {
+            let layout = unsafe { &mut *layout };
+            let submission = submission.clone_ref();
+            if submission.borrow_mut().swipe_cancel() {
+                // Nothing was submitted, so nothing needs to be released
+                layout.state.active_buttons = ActiveButtons(HashMap::new());
+                drawing::queue_redraw(ui_keyboard);
+            }
         }
 
         /// Release all buttons but don't redraw
@@ -263,6 +297,7 @@ pub mod c {
             let layout = unsafe { &mut *layout };
             let submission = submission.clone_ref();
             let mut submission = submission.borrow_mut();
+            submission.swipe_cancel();
             // The list must be copied,
             // because it will be mutated in the loop
             let pressed_buttons = layout.state.active_buttons.clone();
@@ -289,11 +324,22 @@ pub mod c {
             ui_keyboard: EekGtkKeyboard,
         ) {
             let layout = unsafe { &mut *layout };
-            let submission = submission.clone_ref();
+            let submission_ref = submission.clone_ref();
+            let submission = submission_ref.clone();
             let mut submission = submission.borrow_mut();
             let point = widget_to_layout.forward(
                 Point { x: x_widget, y: y_widget }
             );
+
+            if submission.swipe_choose(layout, &point, Timestamp(time)) {
+                drawing::queue_redraw(ui_keyboard);
+                unsafe {
+                    eek_gtk_keyboard_emit_feedback(ui_keyboard);
+                }
+                drop(submission);
+                swiping::after_touch(submission_ref, ui_keyboard, layout);
+                return;
+            }
 
             let index = layout.find_index_by_position(point);
 
@@ -303,12 +349,22 @@ pub mod c {
                     row,
                     position_in_row,
                 };
-                seat::handle_press_key(
+                let waits = submission.swipe_press(
                     layout,
-                    &mut submission,
-                    Timestamp(time),
                     &button,
+                    Point { x: x_widget, y: y_widget },
+                    Timestamp(time),
                 );
+                if waits {
+                    seat::show_pressed(layout, &button);
+                } else {
+                    seat::handle_press_key(
+                        layout,
+                        &mut submission,
+                        Timestamp(time),
+                        &button,
+                    );
+                }
                 // maybe TODO: draw on the display buffer here
                 drawing::queue_redraw(ui_keyboard);
                 unsafe {
@@ -347,6 +403,16 @@ pub mod c {
             let point = ui_backend.widget_to_layout.forward(
                 Point { x: x_widget, y: y_widget }
             );
+
+            let widget_point = Point { x: x_widget, y: y_widget };
+            if submission.swipe_drag(layout, widget_point, &ui_backend.widget_to_layout) {
+                if submission.swiping.still_picture() != 0 {
+                    // The trail shows where the finger is, not the keys
+                    layout.state.active_buttons = ActiveButtons(HashMap::new());
+                    drawing::queue_redraw(ui_keyboard);
+                }
+                return;
+            }
 
             let pressed_buttons = layout.state.active_buttons.clone();
             let pressed_buttons = pressed_buttons.iter_pressed();
@@ -775,11 +841,21 @@ impl fmt::Display for NoSuchView {
 
 
 impl LayoutData {
-    fn get_button(&self, button: &ButtonPosition) -> Option<&Button> {
+    pub fn get_button(&self, button: &ButtonPosition) -> Option<&Button> {
         let (_, view) = self.views.get(&button.view)?;
         let (_, row) = view.rows.get(button.row)?;
         let (_, key) = row.buttons.get(button.position_in_row)?;
         Some(key)
+    }
+
+    /// The keycodes of a button that does this, in whichever view
+    pub fn find_keycodes<F: Fn(&Action) -> bool>(&self, does: F) -> Vec<KeyCode> {
+        self.views.values()
+            .flat_map(|(_, view)| view.rows.iter())
+            .flat_map(|(_, row)| row.buttons.iter())
+            .find(|(_, button)| does(&button.action) && !button.keycodes.is_empty())
+            .map(|(_, button)| button.keycodes.clone())
+            .unwrap_or_default()
     }
 
     fn find_button_place(&self, button: &ButtonPosition) -> Option<procedures::Place> {
@@ -901,7 +977,7 @@ impl Layout {
     }
     
     /// Returns index within current view
-    fn find_index_by_position(&self, point: c::Point) -> Option<(usize, usize)> {
+    pub fn find_index_by_position(&self, point: c::Point) -> Option<(usize, usize)> {
         let (offset, view) = self.get_current_view_position();
         view.find_button_by_position(point - offset)
             .map(|(_b, i)| i)
@@ -924,7 +1000,7 @@ impl Layout {
         }
     }
 
-    fn apply_view_transition(
+    pub fn apply_view_transition(
         &mut self,
         action: &Action,
     ) {
@@ -1139,8 +1215,20 @@ mod seat {
     ) {
         // Send messages
         handle_press_key_cleaner(&layout.shape, submission, time, button_pos);
-    
-        // Update state
+        show_pressed(layout, button_pos);
+    }
+
+    /// Submits the press of a button that was shown as pressed already
+    pub fn submit_press(
+        shape: &LayoutData,
+        submission: &mut Submission,
+        time: Timestamp,
+        button_pos: &ButtonPosition,
+    ) {
+        handle_press_key_cleaner(shape, submission, time, button_pos);
+    }
+
+    pub fn show_pressed(layout: &mut Layout, button_pos: &ButtonPosition) {
         let find = layout.state.active_buttons.get(button_pos);
         if let KeyState { pressed: PressType::Pressed } = find {
             log_print!(

@@ -221,9 +221,8 @@ render_button_label (cairo_t     *cr,
     g_object_unref (layout);
 }
 
-// FIXME: Pass just the active modifiers instead of entire submission
-void
-eek_renderer_render_keyboard (EekRenderer *self,
+static void
+render_keys (EekRenderer *self,
                               struct render_geometry geometry,
                               struct submission *submission,
                                    cairo_t     *cr,
@@ -242,9 +241,53 @@ eek_renderer_render_keyboard (EekRenderer *self,
     cairo_translate (cr, geometry.widget_to_layout.origin_x, geometry.widget_to_layout.origin_y);
     cairo_scale (cr, geometry.widget_to_layout.scale_x, geometry.widget_to_layout.scale_y);
 
-    squeek_draw_layout_base_view(keyboard->layout, self, cr);
+    squeek_draw_layout_base_view(keyboard->layout, self, cr, submission);
     squeek_layout_draw_all_changed(keyboard->layout, self, cr, submission);
     cairo_restore (cr);
+}
+
+static void
+forget_still (EekRenderer *self)
+{
+    g_clear_pointer (&self->still, cairo_surface_destroy);
+    self->still_number = 0;
+}
+
+// FIXME: Pass just the active modifiers instead of entire submission
+void
+eek_renderer_render_keyboard (EekRenderer *self,
+                              struct render_geometry geometry,
+                              struct submission *submission,
+                                   cairo_t     *cr,
+                              Layout *keyboard)
+{
+    uint32_t number = squeek_swipe_still_picture (submission);
+    if (number == 0) {
+        forget_still (self);
+        render_keys (self, geometry, submission, cr, keyboard);
+        return;
+    }
+
+    /* A finger swipes a word: a frame follows each move of it, and only
+       its trail is new. The keys are drawn once. */
+    if (number != self->still_number) {
+        forget_still (self);
+        self->still = cairo_surface_create_similar (
+            cairo_get_target (cr), CAIRO_CONTENT_COLOR_ALPHA,
+            (int)ceil (geometry.allocation_width),
+            (int)ceil (geometry.allocation_height));
+        cairo_t *still_cr = cairo_create (self->still);
+        render_keys (self, geometry, submission, still_cr, keyboard);
+        cairo_destroy (still_cr);
+        self->still_number = number;
+    }
+    cairo_set_source_surface (cr, self->still, 0, 0);
+    cairo_paint (cr);
+
+    GdkRGBA color = {0};
+    gtk_style_context_get_color (self->view_context, GTK_STATE_FLAG_NORMAL, &color);
+    squeek_swipe_draw_trail (submission, cr, geometry.allocation_width / 50,
+                             color.red, color.green, color.blue);
 }
 
 void
@@ -254,6 +297,7 @@ eek_renderer_free (EekRenderer        *self)
         g_object_unref (self->pcontext);
         self->pcontext = NULL;
     }
+    forget_still (self);
     g_object_unref(self->css_provider);
     g_object_unref(self->view_context);
     g_object_unref(self->button_context);

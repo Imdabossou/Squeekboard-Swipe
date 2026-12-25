@@ -52,6 +52,9 @@ void squeek_layout_depress(struct squeek_layout *layout,
                            double x_widget, double y_widget,
                            struct transformation widget_to_layout,
                            uint32_t timestamp, EekGtkKeyboard *ui_keyboard);
+void squeek_layout_cancel(struct squeek_layout *layout,
+                          struct submission *submission,
+                          EekGtkKeyboard *ui_keyboard);
 void squeek_layout_drag(struct squeek_layout *layout,
                         struct submission *submission,
                         double x_widget, double y_widget,
@@ -60,5 +63,7 @@ void squeek_layout_drag(struct squeek_layout *layout,
                         struct squeek_state_manager *state,
                         EekGtkKeyboard *ui_keyboard);
 void squeek_layout_draw_all_changed(struct squeek_layout *layout, EekRenderer* renderer, cairo_t     *cr, struct submission *submission);
-void squeek_draw_layout_base_view(struct squeek_layout *layout, EekRenderer* renderer, cairo_t     *cr);
+void squeek_draw_layout_base_view(struct squeek_layout *layout, EekRenderer* renderer, cairo_t     *cr, struct submission *submission);
+uint32_t squeek_swipe_still_picture(struct submission *submission);
+void squeek_swipe_draw_trail(struct submission *submission, cairo_t *cr, double width, double red, double green, double blue);
 #endif
