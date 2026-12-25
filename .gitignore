@@ -21,3 +21,6 @@ vgdump
 *~
 \#*#
 .\#*
+pkgbuild/*.pkg.tar.*
+pkgbuild/pkg/
+pkgbuild/src/

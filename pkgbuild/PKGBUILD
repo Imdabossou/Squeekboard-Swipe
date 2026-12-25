@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: 0BSD
+# Builds the checkout this directory is in; takes the place of squeekboard.
+# After Arch Linux's squeekboard PKGBUILD (0BSD) by Balló György and others.
+pkgname=squeekboard-swipe
+pkgver=1.43.1
+pkgrel=1
+pkgdesc='On-screen keyboard for Wayland with swipe typing (Squeekboard fork)'
+arch=(x86_64 aarch64)
+url='https://github.com/Imdabossou/Squeekboard-Swipe'
+license=(GPL-3.0-or-later CC-BY-SA-4.0 LicenseRef-CC-BY-2.0-FR LicenseRef-SCOWL)
+depends=(cairo dconf feedbackd gdk-pixbuf2 glib2 glibc gnome-desktop gtk3 libgcc
+         libxkbcommon pango wayland)
+makedepends=(glib2-devel libbsd meson python-gobject rust wayland-protocols)
+optdepends=('python-gobject: squeekboard-entry command')
+conflicts=(squeekboard stevia)
+provides=("squeekboard=$pkgver" phosh-osk-provider)
+options=(!debug)
+
+prepare() {
+  cargo fetch --locked --manifest-path "$startdir/../Cargo.toml" \
+    --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  arch-meson "$startdir/.." build --buildtype=release
+  CARGO_NET_OFFLINE=true meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir" --no-rebuild
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+    "$startdir"/../words/{WORDS,SCOWL}
+}
