@@ -1,0 +1,10 @@
+[package]
+name = "swipe-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[profile.release]
+debug = 1
+
+[workspace]
