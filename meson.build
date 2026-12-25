@@ -109,6 +109,12 @@ cargo_toml = configure_file(
     output: 'Cargo.toml',
     configuration: path_data,
 )
+# Without the lock beside it, cargo would choose the versions of the crates anew
+configure_file(
+    input: 'Cargo.lock',
+    output: 'Cargo.lock',
+    copy: true,
+)
 
 cargo_build_flags += ['--features', 'zbus_v1_5,clap_v4']
 
@@ -122,6 +128,7 @@ subdir('protocols')
 subdir('src')
 subdir('tools')
 subdir('tests')
+subdir('words')
 
 gnome.post_install(
     glib_compile_schemas: true,
