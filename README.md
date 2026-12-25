@@ -11,7 +11,7 @@ This is [Squeekboard](https://gitlab.gnome.org/World/Phosh/squeekboard), the on-
 - **Spaces and capitals for you.** A space goes between words, and a sentence starts with a capital letter.
 - **One Backspace** straight after a swipe removes the whole word.
 - **Learns your words.** A name you type twice letter by letter can be swiped from then on.
-- **Private.** Everything happens on the phone. Nothing is sent anywhere, and nothing is learned from passwords.
+- **Private.** Everything happens on the phone. Nothing is sent anywhere, and nothing is learned from passwords or from terminals.
 - **Stays out of the way** in password, PIN and number fields, where every touch is a tap.
 
 On recordings of real people swiping everyday sentences, the first guess is right 9 times out of 10, and the right word is among the four shown 97 times out of 100.
@@ -43,7 +43,7 @@ Then restart the keyboard, or the phone. For other systems see [BUILDING.md](BUI
 | Prefer one spelling: `british`, `american` or `any` | `gsettings set sm.puri.Squeekboard swipe-typing-spelling british` |
 | Stop it learning words | `gsettings set sm.puri.Squeekboard swipe-typing-learns false` |
 
-The words it has learned are in `~/.local/share/squeekboard/own-words.txt`. Delete the file to make it forget them.
+The words it has learned are in `~/.local/share/squeekboard/own-words.txt`. Delete the file and restart the keyboard to make it forget them.
 
 ## Credits
 

@@ -541,12 +541,34 @@ impl Swiping {
         )
     }
 
+    /// Whether the application has said that this word is in its text.
+    /// It may be a letter behind. A terminal that asks for a password
+    /// says nothing, and can't be told from another in any other way.
+    fn is_told(&self, word: &str) -> bool {
+        let mut begin = word.chars();
+        begin.next_back();
+        match &self.field.1 {
+            Some((text, cursor)) => text.get(..*cursor).unwrap_or(text)
+                .trim_end_matches('\'')
+                .rsplit(|c: char| !c.is_alphabetic() && c != '\'')
+                .next()
+                .map_or(false, |last| {
+                    let last = last.trim_start_matches('\'');
+                    last == word || last == begin.as_str()
+                }),
+            None => false,
+        }
+    }
+
     /// Remembers a word that was typed letter by letter and ended by a key
     fn learn(&mut self) {
         let word = match self.tail.word_at_cursor() {
             Some(word) if word.chars().count() >= 3 => word.trim_matches('\'').to_string(),
             _ => return,
         };
+        if !self.is_told(&word) {
+            return;
+        }
         if self.words.as_ref().and_then(|(_, words)| words.as_ref())
             .map_or(true, |words| words.contains(&word))
             || !self.setting("swipe-typing-learns")
@@ -839,6 +861,10 @@ impl Submission {
     /// Types the word chosen, if it hasn't been yet
     fn type_waiting(&mut self, shape: &LayoutData, time: Timestamp) {
         if let Some(word) = self.swiping.waiting.take() {
+            if self.field_text().0 != self.swiping.field.0 {
+                // The text field it was for is left
+                return;
+            }
             self.type_text(shape, &word, time);
             self.swiping.typed = Some(word);
         }
@@ -1013,6 +1039,26 @@ mod test {
         swiping.note_text("a");
         swiping.hear(2, None);
         assert_eq!(swiping.tail, tail("", false));
+    }
+
+    #[test]
+    fn learns_only_what_is_shown() {
+        let mut swiping = Swiping::new();
+        swiping.hear(1, None);
+        assert!(!swiping.is_told("hunter"));
+        swiping.hear(1, Some(("".into(), 0)));
+        assert!(!swiping.is_told("hunter"));
+        swiping.hear(1, Some(("Password: ".into(), 10)));
+        assert!(!swiping.is_told("hunter"));
+        swiping.hear(1, Some(("I'm hunter".into(), 10)));
+        assert!(swiping.is_told("hunter"));
+        assert!(!swiping.is_told("unter"));
+        // A letter behind
+        swiping.hear(1, Some(("I'm hunte".into(), 9)));
+        assert!(swiping.is_told("hunter"));
+        // Dots in its place
+        swiping.hear(1, Some(("••••••".into(), 18)));
+        assert!(!swiping.is_told("hunter"));
     }
 
     #[test]
