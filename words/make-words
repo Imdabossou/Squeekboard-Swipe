@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Make swipe typing's English word list: words/en.txt ("word<TAB>count").
+
+usage: make-words en_50k.txt HUNSPELL_DIR > en.txt
+
+The counts are FrequencyWords' (CC-BY-SA-4.0). A word of theirs stays only
+when hunspell's British or American dictionary knows it (en_GB-large,
+en_US-large; SCOWL), or when EVERYDAY below has it; the dictionaries also say
+how it is written (Friday, NASA). The dictionaries' own words that are not
+among the counted ones follow with a count of RARE.
+"""
+import codecs, re, subprocess, sys
+
+RARE = 12
+
+# FrequencyWords counts "don't" as "don" and "'t": its share, roughly
+CONTRACTIONS = {
+    "don't": 3900000, "it's": 3600000, "I'm": 4200000, "that's": 2100000, "you're": 2000000,
+    "can't": 1300000, "I'll": 1300000, "didn't": 1200000, "I've": 1100000, "he's": 1300000,
+    "what's": 900000, "we're": 1000000, "let's": 850000, "there's": 700000, "she's": 600000,
+    "doesn't": 500000, "won't": 450000, "isn't": 420000, "you've": 420000, "I'd": 480000,
+    "they're": 480000, "we'll": 420000, "you'll": 420000, "wasn't": 260000, "haven't": 260000,
+    "wouldn't": 300000, "couldn't": 220000, "who's": 200000, "we've": 330000, "aren't": 170000,
+    "shouldn't": 130000, "you'd": 190000, "he'll": 130000, "where's": 130000, "here's": 220000,
+    "ain't": 200000, "they'll": 90000, "it'll": 90000, "hasn't": 95000, "weren't": 65000,
+    "how's": 90000, "he'd": 100000, "she'll": 50000, "we'd": 80000, "they've": 95000,
+    "she'd": 45000, "hadn't": 45000, "they'd": 45000, "that'll": 35000, "there'll": 12000,
+    "who'd": 9000, "it'd": 9000, "that'd": 9000, "mustn't": 9000, "needn't": 6000,
+    "what're": 6000, "why's": 4000, "when's": 9000, "who'll": 5000, "o'clock": 22311,
+    "y'all": 15000, "ma'am": 76000, "everyone's": 9000, "everything's": 15000, "someone's": 12000,
+    "somebody's": 5000, "nobody's": 6000, "today's": 5000, "tonight's": 2000, "tomorrow's": 1500,
+    "could've": 3000, "should've": 4000, "would've": 4000, "might've": 1500, "must've": 2000,
+}
+# What FrequencyWords is left with once "don't" is split, and other pieces
+PIECES = set("don didn doesn isn wasn wouldn couldn aren shouldn weren hasn hadn mustn needn "
+             "ll ve re th st nd rd ain haven won's".split())
+# Words the dictionaries lack that people write; with a count where
+# FrequencyWords (films, up to 2018) has none that fits
+EVERYDAY = {
+    "ok": 0, "gonna": 0, "wanna": 0, "gotta": 0, "gimme": 0, "kinda": 0, "sorta": 0, "dunno": 0,
+    "lemme": 0, "cuz": 0, "haha": 20000, "hahaha": 8000, "lol": 60000, "lmao": 15000, "omg": 20000,
+    "btw": 15000, "idk": 15000, "tbh": 8000, "ngl": 5000, "nah": 0, "yeah": 0, "yep": 0, "yup": 0,
+    "hmm": 0, "mmm": 0, "ugh": 0, "aww": 0, "wow": 0, "ooh": 0, "heh": 0, "erm": 0, "mum": 0, "innit": 3000,
+    "cheers": 0, "dude": 0, "bro": 0, "mate": 0, "thx": 3000, "pls": 6000, "plz": 3000,
+    "emoji": 8000, "emojis": 5000, "selfie": 5000, "selfies": 2500, "app": 60000, "apps": 25000,
+    "email": 40000, "emails": 15000, "online": 40000, "offline": 5000, "website": 20000,
+    "websites": 6000, "blog": 6000, "vlog": 1500, "podcast": 8000, "podcasts": 3000,
+    "smartphone": 5000, "smartphones": 2500, "touchscreen": 2000, "screenshot": 9000,
+    "screenshots": 5000, "hashtag": 3000, "hotspot": 3000, "bluetooth": 0, "wifi": 20000,
+    "laptop": 15000, "login": 6000, "logout": 2000, "username": 5000, "download": 12000,
+    "downloaded": 5000, "upload": 6000, "uploaded": 3000, "reboot": 5000, "firmware": 3000,
+    "homepage": 1500, "livestream": 1500, "crypto": 3000, "vegan": 4000, "gluten": 1500,
+    "covid": 6000, "lockdown": 5000, "vape": 2000, "barista": 1000, "latte": 2500,
+    "texted": 3000, "texting": 3000, "unfollow": 800, "config": 2500, "plugin": 1500,
+    "YouTube": 25000, "WhatsApp": 15000, "Google": 30000, "Instagram": 9000, "Facebook": 15000,
+    "Netflix": 9000, "Spotify": 5000, "Reddit": 5000, "TikTok": 6000, "Android": 9000,
+    "iPhone": 9000, "Linux": 6000, "Arch": 1500, "Omarchy": 1500, "GitHub": 4000, "Uber": 4000,
+    "eBay": 3000, "Amazon": 9000, "PayPal": 3000, "Bluetooth": 5000, "Wi-Fi": 6000,
+    "TV": 0, "DVD": 0, "GPS": 0, "USB": 8000, "PC": 0, "UK": 0, "USA": 0, "EU": 5000, "CEO": 0,
+    "NHS": 3000, "BBC": 0, "DIY": 3000, "FAQ": 1500, "PDF": 4000, "AI": 15000, "DJ": 0, "ASAP": 0,
+}
+# Words of one and two letters are a stray slide more often than a word:
+# only these stay
+SHORT = set("a I ad ah am an as at ax be by do eh ex go ha he hi hm if in is it lo ma me my no "
+            "of oh ok on or ow ox oy pa pi re so to um up us we ye yo TV PC UK EU AI DJ".split())
+# Never written from a slide, not even offered (rot13): slurs
+NEVER = set(codecs.decode(
+    "avttre avttref avttn avttnf snttbg snttbgf snt sntf puvax puvaxf fcvp fcvpf xvxr xvxrf "
+    "tbbx tbbxf cnxv cnxvf jrgonpx jrgonpxf genaal genaavrf ergneq ergneqf qlxr qlxrf pbba pbbaf "
+    "puvaxl fcrefny qnexvr qnexvrf tbyyvjbt tbyyvjbtf xnssve xnssvef envturnq gbjryurnq",
+    "rot13").split())
+# Written when meant, seldom a first guess (rot13)
+RUDE = codecs.decode("shpx fuvg phag jnax gjng cvff onfgneq ovgpu juber fyhg nffubyr", "rot13").split()
+
+
+def rejected(words, base):
+    """Those of @words that dictionary @base does not know"""
+    out = subprocess.run(["hunspell", "-i", "utf-8", "-d", base, "-l"], input="\n".join(words),
+                         capture_output=True, text=True, check=True).stdout
+    return set(out.split())
+
+
+def known(words, directory):
+    return set(words) - (rejected(words, directory + "/en_GB-large")
+                         & rejected(words, directory + "/en_US-large"))
+
+
+def main():
+    counts_file, directory = sys.argv[1:3]
+    counts = {}
+    for line in open(counts_file, encoding="utf-8"):
+        word, count = line.split()
+        if re.fullmatch("[a-z]+", word) and word not in PIECES:
+            counts[word] = int(count)
+
+    lower = known(counts, directory)
+    capital = known([w.capitalize() for w in counts], directory)
+    upper = known([w.upper() for w in counts], directory)
+    everyday = {w.lower(): w for w in EVERYDAY}
+
+    words = dict(CONTRACTIONS)
+    for word, count in counts.items():
+        if word in everyday:
+            shown = everyday[word]
+            count = max(count, EVERYDAY[shown])
+        elif word in lower:
+            shown = word
+        elif word.capitalize() in capital:
+            shown = word.capitalize()
+        elif word.upper() in upper and 2 < len(word) < 6 and count > 2000:
+            shown = word.upper()
+        else:
+            continue
+        words[shown] = count
+    for word, count in EVERYDAY.items():
+        words.setdefault(word, max(count, 500))
+    # The film counts say "i"; a word that is a name as well stays the word
+    words.pop("i", None)
+    words["I"] = counts["i"]
+
+    seen = {re.sub("[^a-z]", "", w.lower()) for w in words}
+    for base in ("en_GB-large", "en_US-large"):
+        out = subprocess.run(["unmunch", f"{directory}/{base}.dic", f"{directory}/{base}.aff"],
+                             capture_output=True).stdout.decode("utf-8", "replace")
+        for word in out.split():
+            if re.fullmatch("[A-Za-z]?[a-z]{2,}", word) and word.lower() not in seen:
+                words[word] = RARE if word.islower() else RARE // 2
+                seen.add(word.lower())
+
+    # Spellings only one of the two has
+    plain = [w for w in words if re.fullmatch("[a-z]{4,}", w)]
+    not_british, not_american = (rejected(plain, f"{directory}/{b}") for b in ("en_GB-large", "en_US-large"))
+    spelling = {w: "us" for w in not_british - not_american}
+    spelling |= {w: "gb" for w in not_american - not_british}
+    for word in EVERYDAY:
+        spelling.pop(word, None)
+    # Rude words can be swiped, but not by a finger that meant "duck"
+    for word in words:
+        if any(rude in word.lower() for rude in RUDE):
+            words[word] = max(RARE, words[word] // 50)
+
+    print("# Made by make-words: see WORDS for where the words and counts come from")
+    for word, count in sorted(words.items(), key=lambda i: (-i[1], i[0])):
+        letters = re.sub("[^a-z]", "", word.lower())
+        if letters in NEVER or (len(letters) < 3 and word not in SHORT and word not in CONTRACTIONS):
+            continue
+        print(word, count, *([spelling[word]] if word in spelling else []), sep="\t")
+
+
+main()
