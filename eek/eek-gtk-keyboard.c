@@ -222,7 +222,12 @@ static gboolean
 eek_gtk_keyboard_leave_event (GtkWidget      *self,
                               GdkEventCrossing *event)
 {
-    if (event->type == GDK_LEAVE_NOTIFY) {
+    EekGtkKeyboardPrivate *priv =
+        eek_gtk_keyboard_get_instance_private (EEK_GTK_KEYBOARD (self));
+
+    // A finger that slides over the edge is still down: its touch goes on,
+    // and ends for itself.
+    if (event->type == GDK_LEAVE_NOTIFY && !priv->sequence) {
         // TODO: can the event have different coords than the previous move event?
         release(EEK_GTK_KEYBOARD(self), event->time);
     }
