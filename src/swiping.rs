@@ -178,6 +178,8 @@ impl Tail {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Case {
     AsIs,
+    /// Names too: in an address
+    Small,
     Capital,
     AllCapitals,
 }
@@ -186,6 +188,7 @@ impl Case {
     fn apply(self, word: &str) -> String {
         match self {
             Case::AsIs => word.into(),
+            Case::Small => word.to_lowercase(),
             Case::AllCapitals => word.to_uppercase(),
             Case::Capital => {
                 let mut chars = word.chars();
@@ -414,8 +417,11 @@ impl Swiping {
         false
     }
 
-    /// Reads the words ahead of the first swipe
+    /// Another layout is shown, for another text field perhaps:
+    /// reads its words ahead of the first swipe
     pub fn prepare(&mut self) {
+        self.touch = None;
+        self.show(Shown::Nothing);
         if self.setting("swipe-typing") {
             self.has_words();
         }
@@ -748,6 +754,7 @@ impl Submission {
         match (capitals, layout.get_view_latched()) {
             (true, LatchedState::Not) => Case::AllCapitals,
             (true, LatchedState::FromView(_)) => Case::Capital,
+            (false, _) if !spaces_itself(&layout.shape) => Case::Small,
             (false, _) => match sentences && self.swiping.tail.begins_sentence() {
                 true => Case::Capital,
                 false => Case::AsIs,
@@ -1066,6 +1073,7 @@ mod test {
         assert_eq!(Case::Capital.apply("they're"), "They're");
         assert_eq!(Case::AllCapitals.apply("no"), "NO");
         assert_eq!(Case::AsIs.apply("iPhone"), "iPhone");
+        assert_eq!(Case::Small.apply("Google"), "google");
         assert_eq!(Case::Capital.apply(""), "");
     }
 
