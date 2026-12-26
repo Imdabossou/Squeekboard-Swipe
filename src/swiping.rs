@@ -38,6 +38,9 @@ use crate::xdg;
 
 /// How far a finger goes before it means a word, in key widths
 const BEGINS: f64 = 0.7;
+/// How far above the highest letters' middle a finger has left the keyboard,
+/// in key widths. Between the two is room to overshoot, and often a row of keys.
+const LEAVES: f64 = 2.0;
 /// How long the other words stay
 const SHOWN_FOR: Duration = Duration::from_secs(6);
 /// How many of them there are
@@ -308,6 +311,15 @@ fn letter_places(layout: &Layout, to_layout: &Transformation) -> (Vec<(u8, Point
     widths.sort_by(f64::total_cmp);
     let width = widths.get(widths.len() / 2).copied().unwrap_or(1.0).max(1.0);
     (places, width)
+}
+
+/// Whether a finger here has left the letters, upwards: no word is meant.
+/// The space key is below them, so there is no telling there.
+fn has_left(point: &Point, places: &[(u8, Point)], width: f64) -> bool {
+    places.iter()
+        .map(|(_, place)| place.y)
+        .min_by(f64::total_cmp)
+        .map_or(false, |top| point.y < top - LEAVES * width)
 }
 
 /// The letter a key types, in lower case
@@ -717,9 +729,10 @@ impl Submission {
             None => return false,
         };
         touch.path.push((point.clone(), now));
+        let (places, width) = letter_places(layout, to_layout);
+        let left_letters = has_left(&point, &places, width);
         if !touch.swiping {
             let (start, _) = touch.path[0].clone();
-            let (_, width) = letter_places(layout, to_layout);
             let distance = (point.x - start.x).hypot(point.y - start.y);
             let left = layout.find_index_by_position(to_layout.forward(point))
                 != Some((touch.button.row, touch.button.position_in_row));
@@ -727,6 +740,11 @@ impl Submission {
                 return true;
             }
             touch.swiping = true;
+        }
+        if left_letters {
+            // Lifted here, it types nothing. This shows it.
+            self.swiping.show(Shown::Nothing);
+            return true;
         }
         if now - touch.guessed > GUESS_EVERY && row_for_words(layout).is_some() {
             touch.guessed = now;
@@ -781,7 +799,13 @@ impl Submission {
                 }
                 return Ended::Tap(button);
             },
-            Some(_) => {},
+            Some(touch) => {
+                let (places, width) = letter_places(layout, to_layout);
+                if touch.path.last().map_or(false, |(end, _)| has_left(end, &places, width)) {
+                    self.swipe_cancel();
+                    return Ended::Done;
+                }
+            },
         }
         self.hear_field();
         let guesses = self.swiping.guess(layout, to_layout, OFFERED + 1);
@@ -1066,6 +1090,18 @@ mod test {
         // Dots in its place
         swiping.hear(1, Some(("••••••".into(), 18)));
         assert!(!swiping.is_told("hunter"));
+    }
+
+    #[test]
+    fn leaves_upwards() {
+        let at = |y| Point { x: 50.0, y };
+        // The highest row's middle is at 100, keys are 40 wide
+        let places = vec![(0, at(140.0)), (16, at(100.0))];
+        assert!(!has_left(&at(100.0), &places, 40.0));
+        assert!(!has_left(&at(25.0), &places, 40.0));
+        assert!(has_left(&at(15.0), &places, 40.0));
+        assert!(!has_left(&at(400.0), &places, 40.0));
+        assert!(!has_left(&at(-400.0), &[], 40.0));
     }
 
     #[test]

@@ -10,6 +10,7 @@ This is [Squeekboard](https://gitlab.gnome.org/World/Phosh/squeekboard), the on-
 - **Offers other words.** Up to three more appear when you lift your finger. Tap one to swap it in.
 - **Spaces and capitals for you.** A space goes between words, and a sentence starts with a capital letter.
 - **One Backspace** straight after a swipe removes the whole word.
+- **Slide off the top** of the keyboard and lift your finger to type nothing.
 - **Learns your words.** A name you type twice letter by letter can be swiped from then on.
 - **Private.** Everything happens on the phone. Nothing is sent anywhere, and nothing is learned from passwords or from terminals.
 - **Stays out of the way** in password, PIN and number fields, where every touch is a tap.
