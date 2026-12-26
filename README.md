@@ -4,6 +4,10 @@
 
 This is [Squeekboard](https://gitlab.gnome.org/World/Phosh/squeekboard), the on-screen keyboard many Linux phones already use, with swipe typing built in. Everything else works as before: tap whenever you like, with the same layouts, the same themes and the same settings.
 
+| Sliding | Lifted |
+| --- | --- |
+| ![A finger's trail over the letters, and the word "tomorrow" above them](doc/swipe/sliding.png) | ![The word typed, with three others above the letters](doc/swipe/typed.png) |
+
 ## What it does
 
 - **Guesses while you slide.** The word it is thinking of is shown above the letters, and a line follows your finger.
