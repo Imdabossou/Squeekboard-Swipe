@@ -14,6 +14,7 @@ use super::parsing;
 use crate::layout;
 use crate::layout::ArrangementKind;
 use crate::logging;
+use crate::swiping;
 use crate::xdg;
 use crate::imservice::ContentPurpose;
 
@@ -191,6 +192,17 @@ fn iter_layout_sources(
     to_layout_sources(paths, layout_storage)
 }
 
+/// The layout's own name: without directory, arrangement and extension.
+/// It isn't always the one asked for, with none set up it is the fallback's.
+fn base_name(source: &DataSource) -> String {
+    let path = match source {
+        DataSource::File(path) => path.with_extension(""),
+        DataSource::Resource(name) => PathBuf::from(name),
+    };
+    let name = path.file_name().map_or("".into(), |name| name.to_string_lossy());
+    name.strip_suffix("_wide").unwrap_or(&name).to_string()
+}
+
 fn load_layout_data(source: DataSource)
     -> Result<crate::layout::LayoutParseData, LoadError>
 {
@@ -244,6 +256,7 @@ fn load_layout_data_with_fallback(
             },
             Ok(layout) => {
                 log_print!(logging::Level::Info, "Loaded layout {}", source);
+                swiping::use_layout_name(&base_name(&source));
                 return (kind, layout);
             }
         }
@@ -269,6 +282,15 @@ mod tests {
     use super::*;
 
     use crate::logging::ProblemPanic;
+
+    #[test]
+    fn base_names() {
+        let file = |path: &str| base_name(&DataSource::File(path.into()));
+        assert_eq!(file("/home/me/.local/share/squeekboard/keyboards/us.yaml"), "us");
+        assert_eq!(file("/keyboards/terminal/gb_wide.yaml"), "gb");
+        assert_eq!(base_name(&DataSource::Resource("us+dvorak_wide".into())), "us+dvorak");
+        assert_eq!(base_name(&DataSource::Resource("email/us".into())), "us");
+    }
 
     #[test]
     fn parsing_fallback() {

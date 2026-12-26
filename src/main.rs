@@ -30,7 +30,6 @@ mod c {
     use crate::outputs::Outputs;
     use crate::state;
     use crate::submission::Submission;
-    use crate::swiping;
     use crate::util::c::{ArcWrapped, Wrapped};
     use crate::vkeyboard::c::ZwpVirtualKeyboardV1;
     
@@ -198,7 +197,6 @@ mod c {
                 purpose,
             } = description;
             popover.send(popover::Event::Overlay(overlay_name.clone()));
-            swiping::use_layout_name(&name);
             let layout = loading::load_layout(&name, kind, purpose, &overlay_name);
             let layout = Box::into_raw(Box::new(layout));
             // CSS can't express "+" in the class

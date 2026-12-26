@@ -169,16 +169,27 @@ mod c {
         let submission = submission.clone_ref();
         let submission = submission.borrow();
         let cr = unsafe { cairo::Context::from_raw_none(cr) };
+        let trail = submission.swiping.trail();
+        let edge = |pick: fn(f64, f64) -> f64, of: fn(&Point) -> f64| trail.iter()
+            .map(|(point, _)| of(point)).reduce(pick).unwrap_or(0.0);
+        let (left, top) = (edge(f64::min, |p| p.x) - width, edge(f64::min, |p| p.y) - width);
+        let (right, bottom) = (edge(f64::max, |p| p.x) + width, edge(f64::max, |p| p.y) + width);
         cr.save().unwrap();
+        // One line, seen through as a whole: its pieces overlap where they meet
+        cr.rectangle(left, top, right - left, bottom - top);
+        cr.clip();
+        cr.push_group();
         cr.set_line_cap(cairo::LineCap::Round);
-        for pair in submission.swiping.trail().windows(2) {
+        cr.set_source_rgb(red, green, blue);
+        for pair in trail.windows(2) {
             let ((from, _), (to, fresh)) = (&pair[0], &pair[1]);
-            cr.set_source_rgba(red, green, blue, 0.25 + 0.65 * fresh);
-            cr.set_line_width(width * (0.3 + 0.7 * fresh));
+            cr.set_line_width(width * (0.15 + 0.85 * fresh));
             cr.move_to(from.x, from.y);
             cr.line_to(to.x, to.y);
             cr.stroke().unwrap();
         }
+        cr.pop_group_to_source().unwrap();
+        cr.paint_with_alpha(0.75).unwrap();
         cr.restore().unwrap();
     }
     
