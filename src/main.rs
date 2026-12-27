@@ -10,6 +10,7 @@ use crate::data::loading;
 use crate::event_loop;
 use crate::panel;
 use crate::state;
+use gio::prelude::SettingsExt;
 use glib::{ControlFlow, MainContext, Priority, Receiver};
 
 
@@ -109,6 +110,8 @@ mod c {
 
         debug::init(state_manager.clone());
 
+        watch_size_settings(state_manager.clone());
+
         let outputs = Outputs::new(state_manager.clone());
         let mut wayland = Box::new(Wayland::new(outputs));
         let wayland_raw = &mut *wayland as *mut _;
@@ -135,6 +138,23 @@ mod c {
             wayland: Box::into_raw(wayland),
              popover,
         }
+    }
+
+    /// A new height shows at once, not when the keyboard next comes up.
+    fn watch_size_settings(sender: EventLoop) {
+        let settings = gio::Settings::new("sm.puri.Squeekboard");
+        settings.connect_changed(None, move |settings, key| {
+            if key.starts_with("scale-in-") {
+                // Changes are only signalled for keys read since connecting.
+                settings.double(key);
+                sender.send(Event::SizeSetting)
+                    .or_warn(&mut logging::Print, logging::Problem::Warning, "Can't send to state manager");
+            }
+        });
+        settings.double("scale-in-horizontal-screen-orientation");
+        settings.double("scale-in-vertical-screen-orientation");
+        // It listens for as long as the keyboard runs.
+        std::mem::forget(settings);
     }
 
     /// Places the UI loop callback in the glib main loop.

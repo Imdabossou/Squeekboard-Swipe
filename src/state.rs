@@ -82,6 +82,8 @@ pub enum Event {
     /// Use to animate state transitions.
     /// The value is the ideal arrival time.
     TimeoutReached(Instant),
+    /// The height in the settings changed. It's read with every outcome.
+    SizeSetting,
 }
 
 impl event_loop::Event for Event {
@@ -256,6 +258,7 @@ impl Application {
             },
 
             Event::TimeoutReached(_) => self,
+            Event::SizeSetting => self,
 
             Event::Visibility(visibility) => Self {
                 visibility_override: match visibility {
