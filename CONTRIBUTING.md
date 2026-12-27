@@ -1,4 +1,4 @@
-# Contributing to Squeekboard-Swipe
+# Contributing to SqueekboardSwipe
 
 Thanks for helping! A few things to know first.
 

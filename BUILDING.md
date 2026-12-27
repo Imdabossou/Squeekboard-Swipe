@@ -1,4 +1,4 @@
-# Building Squeekboard-Swipe
+# Building SqueekboardSwipe
 
 ## Requirements
 

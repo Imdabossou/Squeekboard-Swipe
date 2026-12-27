@@ -6,7 +6,7 @@ pkgver=1.43.1
 pkgrel=1
 pkgdesc='On-screen keyboard for Wayland with swipe typing (Squeekboard fork)'
 arch=(x86_64 aarch64)
-url='https://github.com/Imdabossou/Squeekboard-Swipe'
+url='https://github.com/Imdabossou/SqueekboardSwipe'
 license=(GPL-3.0-or-later CC-BY-SA-4.0 LicenseRef-CC-BY-2.0-FR LicenseRef-SCOWL)
 depends=(cairo dconf feedbackd gdk-pixbuf2 glib2 glibc gnome-desktop gtk3 libgcc
          libxkbcommon pango wayland)

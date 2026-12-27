@@ -5,9 +5,9 @@
 Please **don't open a public issue** for a security problem.
 
 Report it privately through GitHub instead: open the
-[Security tab](https://github.com/Imdabossou/Squeekboard-Swipe/security) and choose
+[Security tab](https://github.com/Imdabossou/SqueekboardSwipe/security) and choose
 **Report a vulnerability** (or go straight to
-[the private report form](https://github.com/Imdabossou/Squeekboard-Swipe/security/advisories/new)).
+[the private report form](https://github.com/Imdabossou/SqueekboardSwipe/security/advisories/new)).
 Only the maintainer can see the report.
 
 Please include what you found, how to reproduce it, and which version or commit you tested.

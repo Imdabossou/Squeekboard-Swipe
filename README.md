@@ -1,4 +1,4 @@
-# Squeekboard-Swipe
+# SqueekboardSwipe
 
 **Swipe typing for Linux phones.** Put a finger on the first letter of a word, slide it over the others, and lift it: the word is written.
 
@@ -26,15 +26,15 @@ On recordings of real people swiping everyday sentences, the first guess is righ
 - English only for now, with the US, British and Australian layouts. Other layouts type by tapping, as before.
 - It needs a keyboard layout with the letters on it, and an app that takes text the usual Wayland way.
 - With swipe typing on, a letter is typed when you lift your finger, not when you touch the key.
-- It is new. Please [report](https://github.com/Imdabossou/Squeekboard-Swipe/issues) words it keeps getting wrong.
+- It is new. Please [report](https://github.com/Imdabossou/SqueekboardSwipe/issues) words it keeps getting wrong.
 
 ## Install
 
 On Arch Linux and Arch-based phone systems, this package takes the place of `squeekboard`:
 
 ```sh
-git clone https://github.com/Imdabossou/Squeekboard-Swipe
-cd Squeekboard-Swipe/pkgbuild
+git clone https://github.com/Imdabossou/SqueekboardSwipe
+cd SqueekboardSwipe/pkgbuild
 makepkg -si
 ```
 
