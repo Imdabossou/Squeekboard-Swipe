@@ -30,3 +30,15 @@ int squeek_output_add_listener(struct wl_output *wl_output,
                                 const struct wl_output_listener *listener, void *data) {
     return wl_output_add_listener(wl_output, listener, data);
 }
+
+struct zxdg_output_v1 *squeek_xdg_output_new(struct zxdg_output_manager_v1 *manager,
+                                             struct wl_output *wl_output,
+                                             const struct zxdg_output_v1_listener *listener, void *data) {
+    struct zxdg_output_v1 *xdg_output = zxdg_output_manager_v1_get_xdg_output(manager, wl_output);
+    zxdg_output_v1_add_listener(xdg_output, listener, data);
+    return xdg_output;
+}
+
+void squeek_xdg_output_destroy(struct zxdg_output_v1 *xdg_output) {
+    zxdg_output_v1_destroy(xdg_output);
+}

@@ -109,7 +109,6 @@ registry_handle_global (void *data,
     // so there's no reason to check for available versions.
     // Even when lower version would be served, it would not be supported,
     // causing a hard exit
-    (void)version;
     struct squeek_wayland *wayland = data;
 
     if (!strcmp (interface, zwlr_layer_shell_v1_interface.name)) {
@@ -125,6 +124,11 @@ registry_handle_global (void *data,
         struct wl_output *output = wl_registry_bind (registry, name,
             &wl_output_interface, 2);
         squeek_outputs_register(wayland->outputs, output, name);
+    } else if (!strcmp (interface, zxdg_output_manager_v1_interface.name)) {
+        // Version 2: from 3 on, the size has no "done" event of its own.
+        squeek_outputs_set_xdg_manager(wayland->outputs,
+            wl_registry_bind (registry, name,
+                &zxdg_output_manager_v1_interface, version < 2 ? version : 2));
     } else if (!strcmp(interface, "wl_seat")) {
         wayland->seat = wl_registry_bind(registry, name,
             &wl_seat_interface, 1);

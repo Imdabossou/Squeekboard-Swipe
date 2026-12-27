@@ -437,14 +437,14 @@ Outcome:
                     PixelSize {
                         scale_factor: output.scale as u32,
                         // Set the height of the panel for the layout.
-                        pixels: if screen_width < screen_height {
+                        pixels: output.to_buffer_pixels(if screen_width < screen_height {
                                  cmp::min((panel_height as f64 * scale_setting_vertical) as u32,
                                         (px_size.height as f64 * (2.0 / 3.0)) as u32)
                                         }
                                 else {
                                  cmp::min((panel_height as f64 * scale_setting_horizontal) as u32,
                                         (px_size.height as f64 * (2.0 / 3.0)) as u32)
-                                        },
+                                        }),
                     },
                     arrangement,
                 )
@@ -567,6 +567,7 @@ pub mod test {
                 current_mode: None,
                 geometry: None,
                 scale: 1,
+                logical_size: None,
             },
         );
         Application {
@@ -784,6 +785,7 @@ pub mod test {
                     },
                 }),
                 scale,
+                logical_size: None,
             }),
             Some((
                 PixelSize {
@@ -833,6 +835,7 @@ pub mod test {
                     },
                 }),
                 scale,
+                logical_size: None,
             }),
             Some((
                 PixelSize {
@@ -1144,5 +1147,34 @@ pub mod test {
     fn size_ultrawide_monitor() {scaling_test_wide(1440, 5120, 337, 1198, 1, 450)}
     #[test]
     fn size_ultrawide_monitor_horizontal() {scaling_test_wide(5120, 1440, 1198, 337, 1, 480)}
-}
 
+  // An output scaled by a fraction: the scale it reports is the next whole number.
+    #[test]
+    fn size_fractional_scale() {
+        use crate::outputs::{Mode, Geometry, c, Size};
+        let state = |scale, logical: Option<(i32, i32)>| OutputState {
+            current_mode: Some(Mode { width: 1080, height: 2400 }),
+            geometry: Some(Geometry {
+                transform: c::Transform::Normal,
+                phys_size: Size { width: Some(Millimeter(70)), height: Some(Millimeter(154)) },
+            }),
+            scale,
+            logical_size: logical.map(|(width, height)| Size { width, height }),
+        };
+        let part_of_width = |state: OutputState, width: f64| {
+            let (height, _) = Application::get_preferred_height_and_arrangement(&state).unwrap();
+            height.as_scaled_ceiling() as f64 / width
+        };
+        // Xiaomi Mi 10T Pro at 2.4, and the same part of the screen at 3 and at 2
+        let real = part_of_width(state(3, Some((450, 1000))), 450.0);
+        let whole = part_of_width(state(3, Some((360, 800))), 360.0);
+        assert!((real - whole).abs() < 0.01, "{} at 2.4, {} at 3", real, whole);
+        assert_eq!(state(3, Some((360, 800))).to_buffer_pixels(630), 630);
+        assert_eq!(state(2, Some((540, 1200))).to_buffer_pixels(630), 630);
+        assert_eq!(state(3, Some((450, 1000))).to_buffer_pixels(630), 788);
+        // Rounded logical size, and a compositor that doesn't tell
+        assert_eq!(state(2, Some((541, 1200))).to_buffer_pixels(630), 630);
+        assert_eq!(state(3, None).to_buffer_pixels(630), 630);
+        assert_eq!(state(3, Some((0, 0))).to_buffer_pixels(630), 630);
+    }
+}

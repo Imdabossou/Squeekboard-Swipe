@@ -72,6 +72,37 @@ pub mod c {
         ),
     }
     
+    /// Null when there is none
+    #[repr(transparent)]
+    #[derive(Clone, PartialEq, Copy, Debug)]
+    pub struct XdgOutputManager(*const c_void);
+
+    impl XdgOutputManager {
+        pub const fn null() -> Self {
+            Self(ptr::null())
+        }
+    }
+
+    /// Null when there is none
+    #[repr(transparent)]
+    #[derive(Clone, PartialEq, Copy, Debug)]
+    pub struct XdgOutput(*const c_void);
+
+    impl XdgOutput {
+        const fn null() -> Self {
+            Self(ptr::null())
+        }
+    }
+
+    #[repr(C)]
+    struct XdgOutputListener<T: COpaquePtr> {
+        logical_position: extern fn(T, XdgOutput, i32, i32),
+        logical_size: extern fn(T, XdgOutput, i32, i32),
+        done: extern fn(T, XdgOutput),
+        name: extern fn(T, XdgOutput, *const c_char),
+        description: extern fn(T, XdgOutput, *const c_char),
+    }
+
     bitflags!{
         /// Map to `wl_output.mode` values
         pub struct Mode: u32 {
@@ -120,6 +151,16 @@ pub mod c {
             listener: *const WlOutputListener<COutputs>,
             data: COutputs,
         ) -> i32;
+
+        #[allow(improper_ctypes)]
+        fn squeek_xdg_output_new(
+            manager: XdgOutputManager,
+            wl_output: WlOutput,
+            listener: *const XdgOutputListener<COutputs>,
+            data: COutputs,
+        ) -> XdgOutput;
+
+        fn squeek_xdg_output_destroy(xdg_output: XdgOutput);
     }
 
     /// Wrapping Outputs is required for calling its methods from C
@@ -253,7 +294,70 @@ pub mod c {
         };
     }
 
+    // The size of the output in the units windows are measured in.
+    // `wl_output.scale` is a whole number, too large for one scaled by a fraction.
+
+    extern fn xdg_output_handle_size(
+        outputs: COutputs,
+        xdg_output: XdgOutput,
+        width: i32,
+        height: i32,
+    ) {
+        let outputs = outputs.clone_ref();
+        let mut collection = outputs.borrow_mut();
+        if let Some(output) = collection.find_xdg_output_mut(xdg_output) {
+            output.pending.logical_size = Some(Size { width, height });
+        }
+    }
+
+    extern fn xdg_output_handle_done(outputs: COutputs, xdg_output: XdgOutput) {
+        let wl_output = {
+            let outputs = outputs.clone_ref();
+            let mut collection = outputs.borrow_mut();
+            collection.find_xdg_output_mut(xdg_output).map(|o| o.output)
+        };
+        if let Some(wl_output) = wl_output {
+            outputs_handle_done(outputs, wl_output);
+        }
+    }
+
+    extern fn xdg_output_handle_position(_: COutputs, _: XdgOutput, _x: i32, _y: i32) {}
+    extern fn xdg_output_handle_text(_: COutputs, _: XdgOutput, _: *const c_char) {}
+
     // End callbacks
+
+    /// Asks for the logical size, once both the output and the manager are known.
+    fn add_xdg_output(raw_collection: COutputs, manager: XdgOutputManager, output: WlOutput) -> XdgOutput {
+        if manager == XdgOutputManager::null() {
+            return XdgOutput::null();
+        }
+        unsafe { squeek_xdg_output_new(
+            manager,
+            output,
+            &XdgOutputListener {
+                logical_position: xdg_output_handle_position,
+                logical_size: xdg_output_handle_size,
+                done: xdg_output_handle_done,
+                name: xdg_output_handle_text,
+                description: xdg_output_handle_text,
+            } as *const XdgOutputListener<COutputs>,
+            raw_collection,
+        )}
+    }
+
+    /// The manager may be announced before or after any output.
+    #[no_mangle]
+    pub extern "C"
+    fn squeek_outputs_set_xdg_manager(raw_collection: COutputs, manager: XdgOutputManager) {
+        let collection = raw_collection.clone_ref();
+        let mut collection = collection.borrow_mut();
+        collection.xdg_manager = manager;
+        for (output, _id) in collection.outputs.iter_mut() {
+            if output.xdg_output == XdgOutput::null() {
+                output.xdg_output = add_xdg_output(raw_collection.clone(), manager, output.output);
+            }
+        }
+    }
 
     #[no_mangle]
     pub extern "C"
@@ -266,9 +370,11 @@ pub mod c {
     fn squeek_outputs_register(raw_collection: COutputs, output: WlOutput, id: u32) {
         let collection = raw_collection.clone_ref();
         let mut collection = collection.borrow_mut();
+        let xdg_output = add_xdg_output(raw_collection.clone(), collection.xdg_manager, output);
         collection.outputs.push((
             Output {
                 output: output.clone(),
+                xdg_output,
                 pending: OutputState::uninitialized(),
                 current: OutputState::uninitialized(),
             },
@@ -294,6 +400,12 @@ pub mod c {
         let collection = raw_collection.clone_ref();
         let mut collection = collection.borrow_mut();
         collection.remove_output_by_global(id)
+            .map(|output| {
+                if output.xdg_output != XdgOutput::null() {
+                    unsafe { squeek_xdg_output_destroy(output.xdg_output) };
+                }
+                output.output
+            })
             .map_err(|e| log_print!(
                 logging::Level::Debug,
                 "Tried to remove global {:x} but it is not registered as an output: {:?}",
@@ -351,6 +463,9 @@ pub struct OutputState {
     pub current_mode: Option<Mode>,
     pub geometry: Option<Geometry>,
     pub scale: i32,
+    /// In the units windows are measured in, adjusted for the transform.
+    /// None if the compositor doesn't tell.
+    pub logical_size: Option<Size<i32>>,
 }
 
 impl OutputState {
@@ -365,6 +480,7 @@ impl OutputState {
             current_mode: None,
             geometry: None,
             scale: 1,
+            logical_size: None,
         }
     }
 
@@ -396,13 +512,27 @@ impl OutputState {
             OutputState {
                 current_mode: Some(Mode { width, height } ),
                 geometry: Some(Geometry { transform, .. } ),
-                scale: _,
+                ..
             } => Some(Self::transform_size(*width as u32, *height as u32, *transform)),
             OutputState {
                 current_mode: Some(Mode { width, height } ),
                 ..
             } => Some(PixelSize { width: *width as u32, height: *height as u32 } ),
             _ => None,
+        }
+    }
+
+    /// Pixels of a buffer drawn at `scale` for so many pixels of the screen.
+    /// They only differ on an output scaled by a fraction: there `scale` is the next whole number.
+    pub fn to_buffer_pixels(&self, pixels: u32) -> u32 {
+        match (self.get_pixel_size(), self.logical_size) {
+            (Some(size), Some(logical)) if size.width > 0 && logical.width > 0 => {
+                let real_scale = size.width as f64 / logical.width as f64;
+                // A whole scale can be a hair off: the logical size is rounded.
+                if (real_scale - self.scale as f64).abs() < 0.01 { pixels }
+                else { (pixels as f64 * self.scale as f64 / real_scale).round() as u32 }
+            },
+            _ => pixels,
         }
     }
 
@@ -430,6 +560,7 @@ unsafe impl Send for OutputId {}
 
 struct Output {
     output: c::WlOutput,
+    xdg_output: c::XdgOutput,
     pending: OutputState,
     current: OutputState,
 }
@@ -444,6 +575,7 @@ type GlobalId = u32;
 pub struct Outputs {
     outputs: Vec<(Output, GlobalId)>,
     sender: main::EventLoop,
+    xdg_manager: c::XdgOutputManager,
 }
 
 impl Outputs {
@@ -451,6 +583,7 @@ impl Outputs {
         Outputs {
             outputs: Vec::new(),
             sender,
+            xdg_manager: c::XdgOutputManager::null(),
         }
     }
 
@@ -459,7 +592,7 @@ impl Outputs {
     }
 
     fn remove_output_by_global(&mut self, id: GlobalId)
-        -> Result<c::WlOutput, NotFound>
+        -> Result<Output, NotFound>
     {
         let index = self.outputs.iter()
             .position(|(_o, global_id)| *global_id == id);
@@ -469,7 +602,7 @@ impl Outputs {
                 change: ChangeType::Removed,
                 output: OutputId(output.output),
             });
-            Ok(output.output)
+            Ok(output)
         } else {
             Err(NotFound)
         }
@@ -482,6 +615,16 @@ impl Outputs {
             .iter_mut()
             .find_map(|(o, _global)|
                 if o.output == wl_output { Some(o) } else { None }
+            )
+    }
+
+    fn find_xdg_output_mut(&mut self, xdg_output: c::XdgOutput)
+        -> Option<&mut Output>
+    {
+        self.outputs
+            .iter_mut()
+            .find_map(|(o, _global)|
+                if o.xdg_output == xdg_output { Some(o) } else { None }
             )
     }
 }
